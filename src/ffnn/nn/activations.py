@@ -26,8 +26,10 @@ class BaseActivation(ABC):
 
 
 class Linear(BaseActivation):
+    name = "linear"
+
     def forward(self, z: np.ndarray) -> np.ndarray:
-        # linear, duh, what do we expect
+        # linear, what do we expect
         return _to_float_array(z)
 
     def derivative(self, z: np.ndarray) -> np.ndarray:
@@ -37,6 +39,8 @@ class Linear(BaseActivation):
 
 
 class ReLU(BaseActivation):
+    name = "relu"
+
     def forward(self, z: np.ndarray) -> np.ndarray:
         # z = max(0, z)
         z_arr = _to_float_array(z)
@@ -49,6 +53,8 @@ class ReLU(BaseActivation):
 
 
 class Sigmoid(BaseActivation):
+    name = "sigmoid"
+
     def forward(self, z: np.ndarray) -> np.ndarray:
         # Sigmoid = 1 / (1 + exp(-z))
         z_arr = _to_float_array(z)
@@ -75,6 +81,8 @@ class Sigmoid(BaseActivation):
 
 
 class Tanh(BaseActivation):
+    name = "tanh"
+
     def forward(self, z: np.ndarray) -> np.ndarray:
         # numpy udah punya tanh :v
         z_arr = _to_float_array(z)
@@ -87,6 +95,8 @@ class Tanh(BaseActivation):
 
 
 class Softmax(BaseActivation):
+    name = "softmax"
+
     def forward(self, z: np.ndarray) -> np.ndarray:
         z_arr = _to_float_array(z)
         shifted = z_arr - np.max(z_arr, axis=-1, keepdims=True)
@@ -94,10 +104,13 @@ class Softmax(BaseActivation):
         return exp_shifted / np.sum(exp_shifted, axis=-1, keepdims=True)
 
     def derivative(self, z: np.ndarray) -> np.ndarray:
-        s = self.forward(z)
-        return s * (1.0 - s)
+        raise NotImplementedError(
+            "Softmax derivative should not be used directly. "
+            "Use SoftmaxCrossEntropyLoss instead."
+        )
 
 class LeakyReLU(BaseActivation):
+    name = "leaky_relu"
     # https://www.geeksforgeeks.org/machine-learning/leaky-relu-activation-function-in-deep-learning/
 
     def __init__(self, negative_slope: float = 0.01) -> None:
@@ -115,6 +128,7 @@ class LeakyReLU(BaseActivation):
 
 
 class ELU(BaseActivation):
+    name = "elu"
     # https://www.geeksforgeeks.org/deep-learning/elu-activation-function-in-neural-network/
 
     def __init__(self, alpha: float = 1.0) -> None:
