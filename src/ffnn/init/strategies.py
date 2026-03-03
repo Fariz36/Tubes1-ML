@@ -32,18 +32,18 @@ class ZeroInitializer(BaseInitializer):
 class UniformInitializer(BaseInitializer):
     def __init__(
         self,
-        low: float = -0.1,
-        high: float = 0.1,
+        lower: float = -0.1,
+        upper: float = 0.1,
         seed: int | None = None,
     ):
-        if low >= high:
-            raise ValueError("low must be < high")
-        self.low = low
-        self.high = high
+        if lower >= upper:
+            raise ValueError("lower must be < upper")
+        self.lower = lower
+        self.upper = upper
         self.rng = np.random.default_rng(seed)
 
     def __call__(self, shape: tuple[int, ...]) -> np.ndarray:
-        return self.rng.uniform(self.low, self.high, shape).astype(np.float32)
+        return self.rng.uniform(self.lower, self.upper, shape).astype(np.float32)
 
 
 class NormalInitializer(BaseInitializer):
@@ -92,7 +92,7 @@ class HeInitializer(BaseInitializer):
         return self.rng.normal(0.0, std, shape).astype(np.float32)
 
 
-INITIALIZERS: dict[str, type[Initializer]] = {
+LIST_OF_INITIALIZERS: dict[str, type[Initializer]] = {
     "zero": ZeroInitializer,
     "uniform": UniformInitializer,
     "normal": NormalInitializer,
@@ -101,7 +101,7 @@ INITIALIZERS: dict[str, type[Initializer]] = {
 }
 
 
-def get_initializer(name: InitializerName | str, **kwargs) -> Initializer:
-    if name not in INITIALIZERS:
+def get_initializer(name: InitializerName | str, **kwargs) -> BaseInitializer:
+    if name not in LIST_OF_INITIALIZERS:
         raise ValueError(f"Unknown initializer: {name}")
-    return INITIALIZERS[name](**kwargs)
+    return LIST_OF_INITIALIZERS[name](**kwargs)
