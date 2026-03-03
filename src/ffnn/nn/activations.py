@@ -1,4 +1,14 @@
-"""Activation placeholders and registry."""
+"""
+Activation placeholders and registry.
+list of activations:
+- "linear"
+- "relu"
+- "sigmoid"
+- "tanh"
+- "softmax"
+- "leaky_relu"
+- "elu"
+"""
 
 from __future__ import annotations
 from abc import ABC, abstractmethod

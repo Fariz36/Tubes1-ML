@@ -8,10 +8,10 @@ loss_calculator = get_loss("mse")
 loss_value = loss_calculator.forward(y_true, y_pred)
 
 List of losses:
-- MSELoss
-- BinaryCrossEntropyLoss
-- CategoricalCrossEntropyLoss.
-- SoftmaxCrossEntropyLoss
+- "mse"
+- "binary_cross_entropy"
+- "categorical_cross_entropy"
+- "softmax_cross_entropy"
 
 
 kurang lebih usage nya bakal kayak gini
@@ -49,6 +49,8 @@ class BaseLoss(ABC):
 
 
 class MSELoss(BaseLoss):
+    name = "mse"
+
     def _check_inputs(self, y_true: np.ndarray, y_pred: np.ndarray) -> None:
         if y_true.shape != y_pred.shape:
             raise ValueError(
@@ -74,6 +76,7 @@ class MSELoss(BaseLoss):
 
 
 class BinaryCrossEntropyLoss(BaseLoss):
+    name = "binary_cross_entropy"
     _EPS = 1e-12
 
     def _check_inputs(self, y_true: np.ndarray, y_pred: np.ndarray) -> None:
@@ -106,6 +109,7 @@ class BinaryCrossEntropyLoss(BaseLoss):
 
 
 class CategoricalCrossEntropyLoss(BaseLoss):
+    name = "categorical_cross_entropy"
     _EPS = 1e-12
 
     def _check_inputs(self, y_true: np.ndarray, y_pred: np.ndarray) -> None:
@@ -115,6 +119,9 @@ class CategoricalCrossEntropyLoss(BaseLoss):
             )
         if y_true.size == 0:
             raise ValueError("y_true and y_pred must be non-empty")
+        for i in range(y_true.shape[0]):
+            if not np.isclose(np.sum(y_true[i]), 1.0):
+                raise ValueError(f"Each row of y_true must sum to 1, got {y_true[i]}")
             
 
     def forward(self, y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -132,6 +139,7 @@ class CategoricalCrossEntropyLoss(BaseLoss):
         return -y_true / y_pred_clipped / y_true.shape[0]
 
 class SoftmaxCrossEntropyLoss(BaseLoss):
+    name = "softmax_cross_entropy"
     _EPS = 1e-12
 
     def _check_inputs(self, y_true: np.ndarray, y_pred: np.ndarray) -> None:
