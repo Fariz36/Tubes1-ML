@@ -41,13 +41,6 @@ class DenseLayer(Module):
         initializer: BaseInitializer | None = None,
         bias_initializer: BaseInitializer | None = None,
     ) -> None:
-        """
-        Allocate and initialize layer parameters.
-
-        Defaults:
-        - weight: Uniform(-0.1, 0.1)
-        - bias: zeros
-        """
         initializer = initializer or UniformInitializer(lower=-0.1, upper=0.1)
         bias_initializer = bias_initializer or ZeroInitializer()
 
