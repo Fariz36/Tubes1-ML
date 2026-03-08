@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# Virtual environment
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Data artifacts
+*.csv
+*.parquet
+*.pkl
+*.joblib
+*.npy
+*.npz
+
+# Logs and plots
+logs/
+outputs/
+figures/
+*.log
+
+# local bullshit
+Spesifikasi*
+*.Zone*

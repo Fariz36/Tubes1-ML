@@ -92,7 +92,7 @@ class HeInitializer(BaseInitializer):
         return self.rng.normal(0.0, std, shape).astype(np.float32)
 
 
-LIST_OF_INITIALIZERS: dict[str, type[Initializer]] = {
+LIST_OF_INITIALIZERS: dict[str, type[BaseInitializer]] = {
     "zero": ZeroInitializer,
     "uniform": UniformInitializer,
     "normal": NormalInitializer,
