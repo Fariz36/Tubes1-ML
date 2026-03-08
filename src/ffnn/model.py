@@ -18,7 +18,10 @@ from .training.history import TrainingHistory
 
 
 class FeedForwardNeuralNetwork(Module):
+    """kelas FFNN utama untuk layer, loss, dan optimizer."""
+
     def __init__(self, config: ModelConfig) -> None:
+        """Inisialisasi container model dari konfigurasi global."""
         super().__init__()
         self.config = config
         self.layers: list[DenseLayer] = []
@@ -29,6 +32,7 @@ class FeedForwardNeuralNetwork(Module):
         self._is_built = False
 
     def _make_weight_initializer(self) -> BaseInitializer:
+        """ngebuild initializer weight. implementasi diurus sama init/strategies.py"""
         init_cfg = self.config.initializer
         method = init_cfg.method
 
@@ -47,17 +51,16 @@ class FeedForwardNeuralNetwork(Module):
                 seed=init_cfg.seed,
             )
         if method == "xavier":
-            # `XavierInitializer` in current project uses `scale` naming.
             return get_initializer(method, scale=init_cfg.gain, seed=init_cfg.seed)
         if method == "he":
             return get_initializer(method, seed=init_cfg.seed)
         if method == "zero":
             return get_initializer(method)
 
-        # Defensive fallback for future methods.
         return get_initializer(method)
 
     def _make_bias_initializer(self) -> BaseInitializer:
+        """ngebuild initializer bias"""
         init_cfg = self.config.initializer
         method = init_cfg.method
         if method == "uniform":
@@ -74,11 +77,10 @@ class FeedForwardNeuralNetwork(Module):
                 variance=init_cfg.variance,
                 seed=init_cfg.seed,
             )
-        # Xavier/He are fan-based for matrix weights; keep bias stable at zero.
         return ZeroInitializer()
 
     def build(self) -> None:
-        """Create layer stack/components from config."""
+        """nge-build Dense layer, activation, loss, dan optimizer."""
         layer_sizes = self.config.layer_sizes
         if len(layer_sizes) < 2:
             raise ValueError("layer_sizes must contain at least input and output dimensions")
@@ -88,6 +90,13 @@ class FeedForwardNeuralNetwork(Module):
             raise ValueError(
                 f"activations length must be {expected_activations}, "
                 f"got {len(self.config.activations)}"
+            )
+
+        if self.config.loss == "softmax_cross_entropy" and self.config.activations[-1] == "softmax":
+            raise ValueError(
+                "Configuration mismatch: loss='softmax_cross_entropy' expects logits, "
+                "so final activation should NOT be 'softmax'. "
+                "Use final activation 'linear', or switch loss to 'categorical_cross_entropy'."
             )
 
         self.layers = []
@@ -131,6 +140,9 @@ class FeedForwardNeuralNetwork(Module):
         self._is_built = True
 
     def forward(self, x: np.ndarray) -> np.ndarray:
+        """
+        Menjalankan forward pass dari input sampai output model.
+        """
         if not self._is_built:
             self.build()
 
@@ -144,6 +156,10 @@ class FeedForwardNeuralNetwork(Module):
         return out
 
     def backward(self, grad_output: np.ndarray) -> np.ndarray:
+        """
+        Menjalankan backward pass dari grad output ke grad input.
+        usagenya bakal expect input dari loss.backward()
+        """
         if not self._is_built:
             raise RuntimeError("Model is not built. Call build() or forward() first.")
         if len(self._cached_preactivations) != len(self.layers):
@@ -160,10 +176,9 @@ class FeedForwardNeuralNetwork(Module):
 
             if activation.name == "softmax":
                 if self.loss_function is not None and self.loss_function.name == "softmax_cross_entropy":
-                    # For softmax-cross-entropy, grad from loss is already dL/dz.
+                    # For softmax-cross-entropy, treatment khusus soalnya grad output sudah berupa dL/dz
                     grad_z = grad
                 else:
-                    # Jacobian-vector product: J_softmax(z)^T @ grad
                     probs = activation.forward(z)
                     dot = np.sum(grad * probs, axis=1, keepdims=True)
                     grad_z = probs * (grad - dot)
@@ -171,9 +186,11 @@ class FeedForwardNeuralNetwork(Module):
                 grad_z = grad * activation.derivative(z)
 
             grad = dense.backward(grad_z)
+        self._apply_regularization_to_grads()
         return grad
 
     def parameters(self) -> list[Parameter]:
+        """Mengumpulkan seluruh parameter trainable dari semua layer ke satu array"""
         params: list[Parameter] = []
         for layer in self.layers:
             if hasattr(layer, "parameters"):
@@ -181,13 +198,63 @@ class FeedForwardNeuralNetwork(Module):
         return params
 
     def compute_loss(self, y_true: np.ndarray, y_pred: np.ndarray) -> float:
-        raise NotImplementedError
+        """
+        Menghitung nilai loss dari prediksi model terhadap target.
+        implementasi detail di loss.forward, di ffnn/losses.py
+        """
+        if self.loss_function is None:
+            raise RuntimeError("Loss function is not initialized. Call build() first.")
+
+        base_loss = float(self.loss_function.forward(y_true, y_pred))
+        reg_loss = self.apply_regularization()
+        return base_loss + reg_loss
 
     def apply_regularization(self) -> float:
-        raise NotImplementedError
+        """Menghitung penalti regularisasi (L1/L2) untuk ditambahkan ke loss."""
+        reg_cfg = self.config.regularization
+        if reg_cfg.kind == "none" or reg_cfg.lambda_ <= 0.0:
+            return 0.0
+
+        lambda_ = float(reg_cfg.lambda_)
+        penalty = 0.0
+        for layer in self.layers:
+            if layer.weight is None:
+                continue
+            w = layer.weight.data
+            if reg_cfg.kind == "l1":
+                penalty += float(np.sum(np.abs(w)))
+            elif reg_cfg.kind == "l2":
+                penalty += float(np.sum(w * w))
+            else:
+                raise ValueError(f"Unknown regularization kind: {reg_cfg.kind}")
+
+        return lambda_ * penalty
 
     def update_weights(self) -> None:
-        raise NotImplementedError
+        """Memperbarui bobot model dengan optimizer yang sedang dipakai."""
+        if self.optimizer is None:
+            raise RuntimeError("Optimizer is not initialized. Call build() first.")
+        self.optimizer.step()
+
+    def _apply_regularization_to_grads(self) -> None:
+        """Menambahkan grad regularisasi ke grad weight setelah backward utama."""
+        reg_cfg = self.config.regularization
+        if reg_cfg.kind == "none" or reg_cfg.lambda_ <= 0.0:
+            return
+
+        lambda_ = float(reg_cfg.lambda_)
+        for layer in self.layers:
+            if layer.weight is None or not layer.weight.requires_grad:
+                continue
+            if layer.weight.grad is None:
+                layer.weight.zero_grad()
+
+            if reg_cfg.kind == "l1":
+                layer.weight.grad += lambda_ * np.sign(layer.weight.data)
+            elif reg_cfg.kind == "l2":
+                layer.weight.grad += 2.0 * lambda_ * layer.weight.data
+            else:
+                raise ValueError(f"Unknown regularization kind: {reg_cfg.kind}")
 
     def fit(
         self,
@@ -197,20 +264,130 @@ class FeedForwardNeuralNetwork(Module):
         y_val: np.ndarray | None = None,
         training_config: TrainingConfig | None = None,
     ) -> TrainingHistory:
-        raise NotImplementedError
+        """Melatih model per-epoch dan mengembalikan riwayat train/validation loss."""
+        if not self._is_built:
+            self.build()
+        if self.loss_function is None or self.optimizer is None:
+            raise RuntimeError("Model build is incomplete (loss/optimizer missing).")
+
+        cfg = training_config or TrainingConfig()
+        if cfg.batch_size <= 0:
+            raise ValueError("batch_size must be > 0")
+        if cfg.epochs <= 0:
+            raise ValueError("epochs must be > 0")
+
+        x_train_arr = np.asarray(x_train, dtype=np.float32)
+        y_train_arr = np.asarray(y_train, dtype=np.float32)
+        if x_train_arr.ndim != 2:
+            raise ValueError(f"x_train must be 2D, got shape {x_train_arr.shape}")
+        if y_train_arr.ndim == 1:
+            y_train_arr = y_train_arr.reshape(-1, 1)
+        if y_train_arr.ndim != 2:
+            raise ValueError(f"y_train must be 1D/2D, got shape {y_train_arr.shape}")
+        if x_train_arr.shape[0] != y_train_arr.shape[0]:
+            raise ValueError("x_train and y_train must have same number of samples")
+
+        if x_val is not None or y_val is not None:
+            if x_val is None or y_val is None:
+                raise ValueError("x_val and y_val must both be provided or both be None")
+            x_val_arr = np.asarray(x_val, dtype=np.float32)
+            y_val_arr = np.asarray(y_val, dtype=np.float32)
+            if y_val_arr.ndim == 1:
+                y_val_arr = y_val_arr.reshape(-1, 1)
+        else:
+            split = float(cfg.validation_split)
+            if not 0.0 <= split < 1.0:
+                raise ValueError("validation_split must be in [0.0, 1.0)")
+            if split > 0.0 and x_train_arr.shape[0] >= 2:
+                n_samples = x_train_arr.shape[0]
+                n_val = max(1, int(round(n_samples * split)))
+                n_val = min(n_val, n_samples - 1)
+                split_idx = n_samples - n_val
+                x_val_arr = x_train_arr[split_idx:]
+                y_val_arr = y_train_arr[split_idx:]
+                x_train_arr = x_train_arr[:split_idx]
+                y_train_arr = y_train_arr[:split_idx]
+            else:
+                x_val_arr = None
+                y_val_arr = None
+
+        history = TrainingHistory()
+        n_train = x_train_arr.shape[0]
+        batch_size = int(cfg.batch_size)
+        epochs = int(cfg.epochs)
+
+        for epoch in range(epochs):
+            if cfg.shuffle:
+                perm = np.random.permutation(n_train)
+                x_epoch = x_train_arr[perm]
+                y_epoch = y_train_arr[perm]
+            else:
+                x_epoch = x_train_arr
+                y_epoch = y_train_arr
+
+            running_loss = 0.0
+            seen = 0
+
+            for start in range(0, n_train, batch_size):
+                end = min(start + batch_size, n_train)
+                xb = x_epoch[start:end]
+                yb = y_epoch[start:end]
+
+                y_pred = self.forward(xb)
+                batch_loss = self.compute_loss(yb, y_pred)
+                grad_output = self.loss_function.backward(yb, y_pred)
+                self.backward(grad_output)
+                self.update_weights()
+                self.optimizer.zero_grad()
+
+                batch_n = end - start
+                running_loss += batch_loss * batch_n
+                seen += batch_n
+
+            epoch_train_loss = running_loss / max(seen, 1)
+            history.train_loss.append(float(epoch_train_loss))
+
+            if x_val_arr is not None and y_val_arr is not None:
+                y_val_pred = self.forward(x_val_arr)
+                epoch_val_loss = self.compute_loss(y_val_arr, y_val_pred)
+            else:
+                epoch_val_loss = float("nan")
+            history.val_loss.append(float(epoch_val_loss))
+
+            if cfg.verbose == 1:
+                done = epoch + 1
+                total = epochs
+                width = 20
+                filled = int(width * done / total)
+                bar = "#" * filled + "-" * (width - filled)
+                print(
+                    f"\rEpoch {done}/{total} [{bar}] "
+                    f"train_loss={epoch_train_loss:.6f} val_loss={epoch_val_loss:.6f}",
+                    end="",
+                    flush=True,
+                )
+
+        if cfg.verbose == 1:
+            print()
+        return history
 
     def predict(self, x: np.ndarray) -> np.ndarray:
-        raise NotImplementedError
+        """Menghasilkan prediksi dari input tanpa mengubah parameter model."""
+        return self.forward(x)
 
     def save(self, path: str | Path) -> None:
+        """Menyimpan state model ke path tertentu."""
         raise NotImplementedError
 
     @classmethod
     def load(cls, path: str | Path) -> "FeedForwardNeuralNetwork":
+        """Memuat model dari file dan mengembalikan instance siap pakai."""
         raise NotImplementedError
 
     def plot_weight_distribution(self, layers: list[int]) -> None:
+        """Plot distribusi bobot untuk layer-layer yang dipilih."""
         raise NotImplementedError
 
     def plot_gradient_distribution(self, layers: list[int]) -> None:
+        """Plot distribusi gradien bobot untuk layer-layer yang dipilih."""
         raise NotImplementedError
