@@ -38,14 +38,14 @@ class BaseLoss(ABC):
         alhamdulillah udah ada di spek
         return scalar loss value
         """
-        raise NotImplementedError
+        pass
 
     @abstractmethod
     def backward(self, y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
         # agak beda sama yang di spek, soalnya spek ngitung dL/dW, tapi kita ngitung dL/dy_pred dulu, baru nanti di trainer kita chain rule in dengan dy_pred/dW
         # di fungsi model.backward(grad_output)
         # return grad yang shapenya sama kayak y_pred
-        raise NotImplementedError
+        pass
 
 
 class MSELoss(BaseLoss):
