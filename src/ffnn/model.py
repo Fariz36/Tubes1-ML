@@ -15,6 +15,12 @@ from .nn import BaseActivation, DenseLayer, get_activation
 from .optim.adam import AdamOptimizer
 from .optim.gradient_descent import GradientDescentOptimizer
 from .training.history import TrainingHistory
+from .visualization import (
+    plot_gradient_distribution as _plot_gradient_distribution,
+    plot_weight_distribution as _plot_weight_distribution,
+    render_distribution_frame,
+    save_frames_as_gif,
+)
 
 
 class FeedForwardNeuralNetwork(Module):
@@ -263,6 +269,13 @@ class FeedForwardNeuralNetwork(Module):
         x_val: np.ndarray | None = None,
         y_val: np.ndarray | None = None,
         training_config: TrainingConfig | None = None,
+        distribution_layers: list[int] | None = None,
+        save_distribution_gif: bool = False,
+        distribution_kind: str = "weight",
+        distribution_gif_path: str | Path | None = None,
+        distribution_capture_every: int = 1,
+        distribution_bins: int = 40,
+        distribution_fps: int = 2,
     ) -> TrainingHistory:
         """Melatih model per-epoch dan mengembalikan riwayat train/validation loss."""
         if not self._is_built:
@@ -315,6 +328,16 @@ class FeedForwardNeuralNetwork(Module):
         n_train = x_train_arr.shape[0]
         batch_size = int(cfg.batch_size)
         epochs = int(cfg.epochs)
+        dist_frames: list[np.ndarray] = []
+        if save_distribution_gif:
+            if distribution_layers is None or len(distribution_layers) == 0:
+                raise ValueError(
+                    "distribution_layers must be provided when save_distribution_gif=True"
+                )
+            if distribution_kind not in {"weight", "gradient"}:
+                raise ValueError("distribution_kind must be either 'weight' or 'gradient'")
+            if distribution_capture_every <= 0:
+                raise ValueError("distribution_capture_every must be > 0")
 
         for epoch in range(epochs):
             if cfg.shuffle:
@@ -327,6 +350,7 @@ class FeedForwardNeuralNetwork(Module):
 
             running_loss = 0.0
             seen = 0
+            capture_this_epoch = save_distribution_gif and ((epoch + 1) % distribution_capture_every == 0)
 
             for start in range(0, n_train, batch_size):
                 end = min(start + batch_size, n_train)
@@ -337,7 +361,29 @@ class FeedForwardNeuralNetwork(Module):
                 batch_loss = self.compute_loss(yb, y_pred)
                 grad_output = self.loss_function.backward(yb, y_pred)
                 self.backward(grad_output)
+
+                if capture_this_epoch and end == n_train and distribution_kind == "gradient":
+                    frame = render_distribution_frame(
+                        self,
+                        distribution_layers,
+                        kind="gradient",
+                        bins=distribution_bins,
+                        title=f"Gradient Distribution - Epoch {epoch + 1}",
+                    )
+                    dist_frames.append(frame)
+
                 self.update_weights()
+
+                if capture_this_epoch and end == n_train and distribution_kind == "weight":
+                    frame = render_distribution_frame(
+                        self,
+                        distribution_layers,
+                        kind="weight",
+                        bins=distribution_bins,
+                        title=f"Weight Distribution - Epoch {epoch + 1}",
+                    )
+                    dist_frames.append(frame)
+
                 self.optimizer.zero_grad()
 
                 batch_n = end - start
@@ -369,6 +415,14 @@ class FeedForwardNeuralNetwork(Module):
 
         if cfg.verbose == 1:
             print()
+
+        if save_distribution_gif:
+            output_path = (
+                Path(distribution_gif_path)
+                if distribution_gif_path is not None
+                else Path(f"{distribution_kind}_distribution.gif")
+            )
+            save_frames_as_gif(dist_frames, output_path, fps=distribution_fps)
         return history
 
     def predict(self, x: np.ndarray) -> np.ndarray:
@@ -391,10 +445,36 @@ class FeedForwardNeuralNetwork(Module):
             raise TypeError(f"Loaded object is not instance of {cls.__name__}")
         return model
 
-    def plot_weight_distribution(self, layers: list[int]) -> None:
+    def plot_weight_distribution(
+        self,
+        layers: list[int],
+        *,
+        bins: int = 40,
+        show: bool = True,
+        title: str | None = None,
+    ):
         """Plot distribusi bobot untuk layer-layer yang dipilih."""
-        raise NotImplementedError
+        return _plot_weight_distribution(
+            self,
+            layers,
+            bins=bins,
+            show=show,
+            title=title,
+        )
 
-    def plot_gradient_distribution(self, layers: list[int]) -> None:
+    def plot_gradient_distribution(
+        self,
+        layers: list[int],
+        *,
+        bins: int = 40,
+        show: bool = True,
+        title: str | None = None,
+    ):
         """Plot distribusi gradien bobot untuk layer-layer yang dipilih."""
-        raise NotImplementedError
+        return _plot_gradient_distribution(
+            self,
+            layers,
+            bins=bins,
+            show=show,
+            title=title,
+        )
