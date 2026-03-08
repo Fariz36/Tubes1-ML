@@ -377,12 +377,19 @@ class FeedForwardNeuralNetwork(Module):
 
     def save(self, path: str | Path) -> None:
         """Menyimpan state model ke path tertentu."""
-        raise NotImplementedError
+        from .io import save_model
+
+        save_model(self, path)
 
     @classmethod
     def load(cls, path: str | Path) -> "FeedForwardNeuralNetwork":
         """Memuat model dari file dan mengembalikan instance siap pakai."""
-        raise NotImplementedError
+        from .io import load_model
+
+        model = load_model(path)
+        if not isinstance(model, cls):
+            raise TypeError(f"Loaded object is not instance of {cls.__name__}")
+        return model
 
     def plot_weight_distribution(self, layers: list[int]) -> None:
         """Plot distribusi bobot untuk layer-layer yang dipilih."""
