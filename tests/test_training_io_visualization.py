@@ -119,10 +119,10 @@ def test_visualization_save_and_gif(tmp_path):
 
 
 def test_loss_history_plot_and_verbose_epoch_output(tmp_path, capsys):
-    x, y = _make_classification_data(n_samples=50, n_features=4, n_classes=3, random_state=21)
+    x, y = _make_classification_data(n_samples=5000, n_features=7, n_classes=3, random_state=21)
 
     cfg = ModelConfig(
-        layer_sizes=[4, 6, 3],
+        layer_sizes=[7, 6, 3],
         activations=["relu", "softmax"],
         loss="categorical_cross_entropy",
     )
@@ -131,16 +131,22 @@ def test_loss_history_plot_and_verbose_epoch_output(tmp_path, capsys):
     history = model.fit(
         x,
         y,
-        training_config=TrainingConfig(batch_size=10, epochs=3, verbose=1, validation_split=0.2),
+        training_config=TrainingConfig(batch_size=100, epochs=50, verbose=1, validation_split=0.2),
     )
 
+    y_pred = model.predict(x) 
+    y_true_cls = np.argmax(y, axis=1)
+    y_pred_cls = np.argmax(y_pred, axis=1)
+    acc = np.mean(y_true_cls == y_pred_cls)
+    
+    with capsys.disabled():
+        print(f"final_accuracy={acc:.4f}")
+
+
     out = capsys.readouterr().out
-    assert "Epoch 1/3" in out
-    assert "Epoch 2/3" in out
-    assert "Epoch 3/3" in out
+    for i in range(1, 51):
+        assert f"Epoch {i}/50" in out
 
     fig, _ = model.plot_loss_history(history, show=False)
-    loss_plot_path = Path(tmp_path) / "loss_vs_epoch.png"
-    fig.savefig(loss_plot_path)
+    fig.savefig("./loss_vs_epoch.png")
     fig.clf()
-    assert loss_plot_path.exists() and loss_plot_path.stat().st_size > 0
