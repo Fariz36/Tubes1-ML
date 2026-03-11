@@ -37,12 +37,12 @@ scaler = StandardScaler()
 x_train = scaler.fit_transform(x_train).astype(np.float32)
 x_test = scaler.transform(x_test).astype(np.float32)
 y_train = y_train.astype(np.float32).reshape(-1, 1)
-
+ctivations=["tanh", "sigmoid"],
+    loss="binary_cross_entropy",
+    optimi
 config = ModelConfig(
     layer_sizes=[6, 8, 1],
-    activations=["tanh", "sigmoid"],
-    loss="binary_cross_entropy",
-    optimizer=OptimizerConfig(name="gradient_descent", learning_rate=0.02),
+    azer=OptimizerConfig(name="gradient_descent", learning_rate=0.02),
 )
 model = FeedForwardNeuralNetwork(config)
 
@@ -100,8 +100,3 @@ model.fit(
 cd /home/fariz/TUGAS_ITB/ML/Tubes1
 pytest -q
 ```
-
-## Catatan
-
-- Optimizer yang aman dipakai saat ini: `gradient_descent`.
-- Jika ingin membandingkan baseline, lihat test komparasi sklearn di `tests/test_sklearn_mlp_comparison.py`.

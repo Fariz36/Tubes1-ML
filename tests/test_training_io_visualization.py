@@ -116,3 +116,31 @@ def test_visualization_save_and_gif(tmp_path):
     )
 
     assert gif_path.exists() and gif_path.stat().st_size > 0
+
+
+def test_loss_history_plot_and_verbose_epoch_output(tmp_path, capsys):
+    x, y = _make_classification_data(n_samples=50, n_features=4, n_classes=3, random_state=21)
+
+    cfg = ModelConfig(
+        layer_sizes=[4, 6, 3],
+        activations=["relu", "softmax"],
+        loss="categorical_cross_entropy",
+    )
+    model = FeedForwardNeuralNetwork(cfg)
+
+    history = model.fit(
+        x,
+        y,
+        training_config=TrainingConfig(batch_size=10, epochs=3, verbose=1, validation_split=0.2),
+    )
+
+    out = capsys.readouterr().out
+    assert "Epoch 1/3" in out
+    assert "Epoch 2/3" in out
+    assert "Epoch 3/3" in out
+
+    fig, _ = model.plot_loss_history(history, show=False)
+    loss_plot_path = Path(tmp_path) / "loss_vs_epoch.png"
+    fig.savefig(loss_plot_path)
+    fig.clf()
+    assert loss_plot_path.exists() and loss_plot_path.stat().st_size > 0

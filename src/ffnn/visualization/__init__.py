@@ -6,10 +6,12 @@ from .distributions import (
     render_distribution_frame,
     save_frames_as_gif,
 )
+from .history import plot_loss_history
 
 __all__ = [
     "plot_weight_distribution",
     "plot_gradient_distribution",
+    "plot_loss_history",
     "render_distribution_frame",
     "save_frames_as_gif",
 ]

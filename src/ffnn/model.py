@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import ModelConfig, TrainingConfig
+from .core.autodiff import Tensor
 from .core.module import Module
 from .core.parameter import Parameter
 from .init import BaseInitializer, ZeroInitializer, get_initializer
@@ -16,6 +17,7 @@ from .optim.adam import AdamOptimizer
 from .optim.gradient_descent import GradientDescentOptimizer
 from .training.history import TrainingHistory
 from .visualization import (
+    plot_loss_history as _plot_loss_history,
     plot_gradient_distribution as _plot_gradient_distribution,
     plot_weight_distribution as _plot_weight_distribution,
     render_distribution_frame,
@@ -24,7 +26,7 @@ from .visualization import (
 
 
 class FeedForwardNeuralNetwork(Module):
-    """kelas FFNN utama untuk layer, loss, dan optimizer."""
+    """kelas utama untuk FFNN. basically containing layer, loss, optimizer, and all the other bullshit"""
 
     def __init__(self, config: ModelConfig) -> None:
         """Inisialisasi container model dari konfigurasi global."""
@@ -35,6 +37,7 @@ class FeedForwardNeuralNetwork(Module):
         self.loss_function: BaseLoss | None = None
         self.optimizer: GradientDescentOptimizer | AdamOptimizer | None = None
         self._cached_preactivations: list[np.ndarray] = []
+        self._last_history: TrainingHistory | None = None
         self._is_built = False
 
     def _make_weight_initializer(self) -> BaseInitializer:
@@ -262,6 +265,95 @@ class FeedForwardNeuralNetwork(Module):
             else:
                 raise ValueError(f"Unknown regularization kind: {reg_cfg.kind}")
 
+    def _tensor_apply_activation(self, activation: BaseActivation, z: Tensor) -> Tensor:
+        """Aplikasikan activation layer dalam mode autodiff."""
+        name = activation.name
+        if name == "linear":
+            return z
+        if name == "relu":
+            return z.relu()
+        if name == "sigmoid":
+            return z.sigmoid()
+        if name == "tanh":
+            return z.tanh()
+        if name == "softmax":
+            return z.softmax(axis=1)
+        if name == "leaky_relu":
+            slope = float(getattr(activation, "negative_slope", 0.01))
+            return z.leaky_relu(negative_slope=slope)
+        if name == "elu":
+            alpha = float(getattr(activation, "alpha", 1.0))
+            return z.elu(alpha=alpha)
+        raise ValueError(f"Unsupported activation for autodiff path: {name}")
+
+    def _forward_autodiff(self, x: np.ndarray) -> tuple[Tensor, list[tuple[Parameter, Tensor]]]:
+        """
+        Forward pass versi autodiff.
+        Return:
+        - output Tensor
+        - pasangan (Parameter asli, Tensor graph) untuk sinkronisasi grad.
+        """
+        out = Tensor(np.asarray(x, dtype=np.float32), requires_grad=False)
+        param_bindings: list[tuple[Parameter, Tensor]] = []
+
+        for dense, activation in zip(self.layers, self.activations):
+            if dense.weight is None:
+                raise RuntimeError("Dense layer weight is not initialized")
+
+            w_t = Tensor(dense.weight.data, requires_grad=dense.weight.requires_grad)
+            param_bindings.append((dense.weight, w_t))
+            z = out @ w_t
+
+            if dense.use_bias:
+                if dense.bias is None:
+                    raise RuntimeError("use_bias=True but dense.bias is missing")
+                b_t = Tensor(dense.bias.data, requires_grad=dense.bias.requires_grad)
+                param_bindings.append((dense.bias, b_t))
+                z = z + b_t
+
+            out = self._tensor_apply_activation(activation, z)
+
+        return out, param_bindings
+
+    def _autodiff_loss_tensor(self, y_true: np.ndarray, y_pred: Tensor) -> Tensor:
+        """Bangun tensor loss untuk mode autodiff sesuai loss config model."""
+        if self.loss_function is None:
+            raise RuntimeError("Loss function is not initialized. Call build() first.")
+
+        y_true_arr = np.asarray(y_true, dtype=y_pred.data.dtype)
+        y_true_t = Tensor(y_true_arr, requires_grad=False)
+        loss_name = self.loss_function.name
+        eps = np.array(1e-12, dtype=y_pred.data.dtype)
+
+        if loss_name == "mse":
+            diff = y_pred - y_true_t
+            return (diff * diff).mean()
+
+        if loss_name == "binary_cross_entropy":
+            pos = y_true_t * (y_pred + eps).log()
+            neg = (1.0 - y_true_t) * (1.0 - y_pred + eps).log()
+            return -(pos + neg).mean()
+
+        if loss_name == "categorical_cross_entropy":
+            return -(y_true_t * (y_pred + eps).log()).sum(axis=1).mean()
+
+        if loss_name == "softmax_cross_entropy":
+            probs = y_pred.softmax(axis=1)
+            return -(y_true_t * (probs + eps).log()).sum(axis=1).mean()
+
+        raise ValueError(f"Unsupported loss for autodiff path: {loss_name}")
+
+    def _sync_autodiff_grads(self, bindings: list[tuple[Parameter, Tensor]]) -> None:
+        """Salin grad dari Tensor graph ke Parameter.grad agar optimizer bisa update."""
+        for param, tensor in bindings:
+            if not param.requires_grad:
+                param.grad = None
+                continue
+            if tensor.grad is None:
+                param.zero_grad()
+                continue
+            param.set_grad(tensor.grad)
+
     def fit(
         self,
         x_train: np.ndarray,
@@ -357,10 +449,18 @@ class FeedForwardNeuralNetwork(Module):
                 xb = x_epoch[start:end]
                 yb = y_epoch[start:end]
 
-                y_pred = self.forward(xb)
-                batch_loss = self.compute_loss(yb, y_pred)
-                grad_output = self.loss_function.backward(yb, y_pred)
-                self.backward(grad_output)
+                if self.config.use_autodiff:
+                    y_pred_t, bindings = self._forward_autodiff(xb)
+                    loss_t = self._autodiff_loss_tensor(yb, y_pred_t)
+                    batch_loss = float(loss_t.data) + self.apply_regularization()
+                    loss_t.backward()
+                    self._sync_autodiff_grads(bindings)
+                    self._apply_regularization_to_grads()
+                else:
+                    y_pred = self.forward(xb)
+                    batch_loss = self.compute_loss(yb, y_pred)
+                    grad_output = self.loss_function.backward(yb, y_pred)
+                    self.backward(grad_output)
 
                 if capture_this_epoch and end == n_train and distribution_kind == "gradient":
                     frame = render_distribution_frame(
@@ -407,14 +507,9 @@ class FeedForwardNeuralNetwork(Module):
                 filled = int(width * done / total)
                 bar = "#" * filled + "-" * (width - filled)
                 print(
-                    f"\rEpoch {done}/{total} [{bar}] "
-                    f"train_loss={epoch_train_loss:.6f} val_loss={epoch_val_loss:.6f}",
-                    end="",
-                    flush=True,
+                    f"Epoch {done}/{total} [{bar}] "
+                    f"train_loss={epoch_train_loss:.6f} val_loss={epoch_val_loss:.6f}"
                 )
-
-        if cfg.verbose == 1:
-            print()
 
         if save_distribution_gif:
             output_path = (
@@ -423,6 +518,7 @@ class FeedForwardNeuralNetwork(Module):
                 else Path(f"{distribution_kind}_distribution.gif")
             )
             save_frames_as_gif(dist_frames, output_path, fps=distribution_fps)
+        self._last_history = history
         return history
 
     def predict(self, x: np.ndarray) -> np.ndarray:
@@ -475,6 +571,26 @@ class FeedForwardNeuralNetwork(Module):
             self,
             layers,
             bins=bins,
+            show=show,
+            title=title,
+        )
+
+    def plot_loss_history(
+        self,
+        history: TrainingHistory | None = None,
+        *,
+        show: bool = True,
+        title: str = "Loss vs Epoch",
+    ):
+        """
+        Plot kurva train_loss dan val_loss terhadap epoch.
+        Jika history None, gunakan history terakhir dari fit().
+        """
+        hist = history if history is not None else self._last_history
+        if hist is None:
+            raise ValueError("No training history available. Run fit() first.")
+        return _plot_loss_history(
+            hist,
             show=show,
             title=title,
         )
