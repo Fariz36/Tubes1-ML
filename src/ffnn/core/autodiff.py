@@ -19,6 +19,8 @@ harusnya
    loss = (diff * diff).mean()
    loss.backward()
    # grad tersimpan otomatis di w.grad, b.grad.
+   
+ty goat https://www.youtube.com/watch?v=VMj-3S1tku0 sangat helpful
 """
 
 from __future__ import annotations
