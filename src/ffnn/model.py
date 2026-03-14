@@ -580,7 +580,7 @@ class FeedForwardNeuralNetwork(Module):
         history: TrainingHistory | None = None,
         *,
         show: bool = True,
-        title: str = "Loss vs Epoch",
+        title: str = "Loss Graph",
     ):
         """
         Plot kurva train_loss dan val_loss terhadap epoch.

@@ -12,7 +12,7 @@ def plot_loss_history(
     history: TrainingHistory,
     *,
     show: bool = True,
-    title: str = "Loss vs Epoch",
+    title: str = "Loss Graph",
 ):
     """Plot train/validation loss curves from TrainingHistory."""
     if history is None:
