@@ -12,7 +12,7 @@ from .core.module import Module
 from .core.parameter import Parameter
 from .init import BaseInitializer, ZeroInitializer, get_initializer
 from .losses import BaseLoss, get_loss
-from .nn import BaseActivation, DenseLayer, get_activation
+from .nn import BaseActivation, DenseLayer, RMSNorm, get_activation
 from .optim.adam import AdamOptimizer
 from .optim.gradient_descent import GradientDescentOptimizer
 from .training.history import TrainingHistory
@@ -33,6 +33,7 @@ class FeedForwardNeuralNetwork(Module):
         super().__init__()
         self.config = config
         self.layers: list[DenseLayer] = []
+        self.normalizations: list[RMSNorm | None] = []
         self.activations: list[BaseActivation] = []
         self.loss_function: BaseLoss | None = None
         self.optimizer: GradientDescentOptimizer | AdamOptimizer | None = None
@@ -109,6 +110,7 @@ class FeedForwardNeuralNetwork(Module):
             )
 
         self.layers = []
+        self.normalizations = []
         self.activations = []
         self._cached_preactivations = []
 
@@ -124,6 +126,14 @@ class FeedForwardNeuralNetwork(Module):
                 bias_initializer=bias_initializer,
             )
             self.layers.append(dense)
+
+            if self.config.use_rmsnorm:
+                norm = RMSNorm(normalized_shape=out_features, eps=self.config.rmsnorm_eps)
+                norm.initialize()
+                self.normalizations.append(norm)
+            else:
+                self.normalizations.append(None)
+
             self.activations.append(get_activation(activation_name))
 
         self.loss_function = get_loss(self.config.loss)
@@ -158,8 +168,11 @@ class FeedForwardNeuralNetwork(Module):
         out = np.asarray(x, dtype=np.float32)
         self._cached_preactivations = []
 
-        for dense, activation in zip(self.layers, self.activations):
+        for dense, norm, activation in zip(self.layers, self.normalizations, self.activations):
             z = dense.forward(out)
+            if norm is not None:
+                z = norm.forward(z)
+
             self._cached_preactivations.append(z)
             out = activation.forward(z)
         return out
@@ -194,6 +207,10 @@ class FeedForwardNeuralNetwork(Module):
             else:
                 grad_z = grad * activation.derivative(z)
 
+            norm = self.normalizations[idx]
+            if norm is not None:
+                grad_z = norm.backward(grad_z)
+
             grad = dense.backward(grad_z)
         self._apply_regularization_to_grads()
         return grad
@@ -201,9 +218,10 @@ class FeedForwardNeuralNetwork(Module):
     def parameters(self) -> list[Parameter]:
         """Mengumpulkan seluruh parameter trainable dari semua layer ke satu array"""
         params: list[Parameter] = []
-        for layer in self.layers:
-            if hasattr(layer, "parameters"):
-                params.extend(layer.parameters())
+        for layer, norm in zip(self.layers, self.normalizations):
+            params.extend(layer.parameters())
+            if norm is not None:
+                params.extend(norm.parameters())
         return params
 
     def compute_loss(self, y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -296,7 +314,7 @@ class FeedForwardNeuralNetwork(Module):
         out = Tensor(np.asarray(x, dtype=np.float32), requires_grad=False)
         param_bindings: list[tuple[Parameter, Tensor]] = []
 
-        for dense, activation in zip(self.layers, self.activations):
+        for dense, norm, activation in zip(self.layers, self.normalizations, self.activations):
             if dense.weight is None:
                 raise RuntimeError("Dense layer weight is not initialized")
 
@@ -310,6 +328,16 @@ class FeedForwardNeuralNetwork(Module):
                 b_t = Tensor(dense.bias.data, requires_grad=dense.bias.requires_grad)
                 param_bindings.append((dense.bias, b_t))
                 z = z + b_t
+
+            if norm is not None:
+                eps = float(norm.eps) if norm.eps is not None else float(np.finfo(z.data.dtype).eps)
+                inv_rms = ((z * z).mean(axis=-1, keepdims=True) + eps).log() * (-0.5)
+                z = z * inv_rms.exp()
+                
+                if norm.scale is not None:
+                    s_t = Tensor(norm.scale.data, requires_grad=norm.scale.requires_grad)
+                    param_bindings.append((norm.scale, s_t))
+                    z = z * s_t
 
             out = self._tensor_apply_activation(activation, z)
 

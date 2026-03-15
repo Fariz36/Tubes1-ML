@@ -55,6 +55,7 @@ def save_model(model, path: str | Path) -> None:
 
     arrays: dict[str, np.ndarray] = {}
     has_bias: list[bool] = []
+    has_rmsnorm: list[bool] = []
 
     for idx, layer in enumerate(model.layers):
         if layer.weight is None:
@@ -66,11 +67,23 @@ def save_model(model, path: str | Path) -> None:
         if use_bias:
             arrays[f"bias_{idx}"] = np.asarray(layer.bias.data)
 
+        if idx < len(model.normalizations) and model.normalizations[idx] is not None:
+            norm = model.normalizations[idx]
+
+            if norm is None or norm.scale is None:
+                raise RuntimeError(f"RMSNorm at layer {idx} is not initialized")
+            
+            arrays[f"rms_scale_{idx}"] = np.asarray(norm.scale.data)
+            has_rmsnorm.append(True)
+        else:
+            has_rmsnorm.append(False)
+
     metadata = {
         "format": "ffnn_npz_v1",
         "config": _config_to_dict(model.config),
         "layer_count": len(model.layers),
         "has_bias": has_bias,
+        "has_rmsnorm": has_rmsnorm,
     }
     arrays["__meta__"] = np.array(json.dumps(metadata))
     np.savez_compressed(target_path, **arrays)
@@ -105,6 +118,10 @@ def load_model(path: str | Path):
         has_bias = list(metadata.get("has_bias", [True] * layer_count))
         if len(has_bias) != layer_count:
             raise ValueError("Invalid metadata: has_bias length mismatch")
+        
+        has_rmsnorm = list(metadata.get("has_rmsnorm", [False] * layer_count))
+        if len(has_rmsnorm) != layer_count:
+            raise ValueError("Invalid metadata: has_rmsnorm length mismatch")
 
         for idx, layer in enumerate(model.layers):
             weight_key = f"weight_{idx}"
@@ -132,5 +149,22 @@ def load_model(path: str | Path):
                         f"file={saved_b.shape}, expected={layer.bias.data.shape}"
                     )
                 layer.bias.data[...] = saved_b
+
+            if has_rmsnorm[idx]:
+                if idx >= len(model.normalizations) or model.normalizations[idx] is None:
+                    raise ValueError(f"Layer {idx} has RMSNorm in file, but model config disables it")
+                
+                norm = model.normalizations[idx]
+                if norm is None or norm.scale is None:
+                    raise ValueError(f"RMSNorm at layer {idx} is not initialized")
+                
+                scale_key = f"rms_scale_{idx}"
+                if scale_key not in data:
+                    raise ValueError(f"Missing RMSNorm scale array for layer {idx}")
+                
+                saved_s = np.asarray(data[scale_key], dtype=norm.scale.data.dtype)
+                if saved_s.shape != norm.scale.data.shape:
+                    raise ValueError(f"RMSNorm scale shape mismatch at layer {idx}: file={saved_s.shape}, expected={norm.scale.data.shape}")
+                norm.scale.data[...] = saved_s
 
     return model
