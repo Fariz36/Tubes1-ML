@@ -106,7 +106,9 @@ def test_fit_save_load(tmp_path):
     )
 
     assert len(history.train_loss) == 3
-    assert all(norm is not None for norm in model.normalizations)
+    assert len(model.normalizations) == len(model.layers)
+    assert model.normalizations[0] is not None
+    assert model.normalizations[-1] is None
 
     pred_before = model.predict(x)
     save_path = tmp_path / "ffnn_rmsnorm"

@@ -117,8 +117,10 @@ class FeedForwardNeuralNetwork(Module):
         weight_initializer = self._make_weight_initializer()
         bias_initializer = self._make_bias_initializer()
 
-        for in_features, out_features, activation_name in zip(
-            layer_sizes[:-1], layer_sizes[1:], self.config.activations
+        last_layer_idx = len(layer_sizes) - 2
+
+        for layer_idx, (in_features, out_features, activation_name) in enumerate(
+            zip(layer_sizes[:-1], layer_sizes[1:], self.config.activations)
         ):
             dense = DenseLayer(in_features=in_features, out_features=out_features, use_bias=True)
             dense.initialize(
@@ -127,7 +129,8 @@ class FeedForwardNeuralNetwork(Module):
             )
             self.layers.append(dense)
 
-            if self.config.use_rmsnorm:
+            # RMSNorm dipasang hanya pada hidden layer, bukan output layer.
+            if self.config.use_rmsnorm and layer_idx < last_layer_idx:
                 norm = RMSNorm(normalized_shape=out_features, eps=self.config.rmsnorm_eps)
                 norm.initialize()
                 self.normalizations.append(norm)
