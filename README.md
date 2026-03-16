@@ -1,15 +1,94 @@
-# FFNN (Tubes 1 IF3270)
+# Feed Forward Neural Network (FFNN) from Scratch
 
-## 1) Setup
+> Tugas Besar 1 - IF3270 Pembelajaran Mesin 2026
+<p align="center">
+    <img src="./doc/ffnn_diagram.webp">
+</p>
+    <h3 align="center">FFNN</h3>
+<p align="center">
+    Creating a Feed Forward Neural Network from scratch using python
+    <br />
+    <br />
+    <a href="https://github.com/Fariz36/Tubes1-ML/releases/">Releases</a>
+    ·
+    <a href="./doc/IF3270_Tugas-Besar-1_Kelompok17-info loker buat kp.pdf">Project Report & Specification (Bahasa Indonesia)</a>
+</p>
+
+## Table of Contents <a name="table-of-contents"></a>
+
+- [Tim](#team)
+- [Tentang Repo](#about)
+- [Cara Menjalankan](#how-to-run)
+
+---
+
+## Tim <a name="team"></a>
+<div align="right">(<a href="#table-of-contents">back to top</a>)</div> 
+
+<table>
+       <tr align="left">
+         <td><b>NIM</b></td>
+         <td><b>Name</b></td>
+         <td align="center"><b>GitHub</b></td>
+       </tr>
+       <tr align="left">
+         <td>13523069</td>  
+         <td>Mochammad Fariz Rifqi Rizqullah</td>
+         <td align="center" >
+           <div style="margin-right: 20px;">
+           <a href="https://github.com/Fariz36" ><img src="https://avatars.githubusercontent.com/u/72541852?v=4" width="48px;" alt=""/> <br/> <sub><b> @Fariz36 </b></sub></a><br/>
+           </div>
+         </td>
+       </tr>
+       <tr align="left">
+         <td>13523085</td>
+         <td>Muhammad Jibril Ibrahim</td>
+         <td align="center" >
+           <div style="margin-right: 20px;">
+           <a href="https://github.com/BoredAngel" ><img src="https://avatars.githubusercontent.com/u/168176400?v=4" width="48px;" alt=""/> <br/> <sub><b> @BoredAngel </b></sub></a><br/>
+           </div>
+         </td>
+       </tr>
+         <tr align="left">
+         <td>13523090</td>
+         <td>Nayaka Ghana Subrata</td>
+         <td align="center" >
+           <div style="margin-right: 20px;">
+           <a href="https://github.com/Nayekah" ><img src="https://avatars.githubusercontent.com/u/138268904?v=4" width="48px;" alt=""/> <br/> <sub><b> @Nayekah </b></sub></a><br/>
+           </div>
+         </td>
+       </tr>
+</table>
+
+---
+
+## Tentang Repo <a name="about"></a>
+<div align="right">(<a href="#table-of-contents">back to top</a>)</div>  
+
+<p align="justify">Proyek ini adalah tugas besar pertama dari mata kuliah IF3270 Pembeljaran Mesin 2026 pada  <a href="https://itb.ac.id" target="_blank">Institut Teknologi Bandung</a>.</p>
+
+<p align="justify">Proyek ini berfokus pada implementasi Feed Forward Neural Network (FFNN) dari nol (from scratch) tanpa menggunakan pustaka deep learning tingkat tinggi seperti scikit-learn. Implementasi ini mencakup berbagai komponen penting dalam jaringan saraf, seperti inisialisasi bobot, fungsi aktivasi, fungsi loss, serta proses forward propagation dan backpropagation untuk menghitung gradien dan memperbarui bobot menggunakan metode gradient descent. Selain itu, dilakukan pula analisis terhadap pengaruh berbagai hyperparameter, seperti jumlah layer dan neuron, fungsi aktivasi, learning rate, serta penggunaan teknik regularisasi terhadap performa model. Hasil model yang diimplementasikan kemudian dibandingkan dengan model jaringan saraf yang tersedia pada pustaka scikit-learn untuk mengevaluasi hasil dari implementasi serta memahami perbedaan performa dan karakteristik antar pendekatan yang telah dibuat. </p>
+
+--- 
+
+## Cara Menjalankan <a name="how-to-run"></a>
+
+### Requirements
+- Python 3.8
+- Dependencies (listed [here](./requirements.txt))
+
+
+### 1) Setup (using python venv)
 
 ```bash
-cd /home/fariz/TUGAS_ITB/ML/Tubes1
+git clone https://github.com/Fariz36/Tubes1-ML.git
+cd TUBES1-ML
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## 2) Quick Start (Train + Predict)
+### 2) Quick Start (Train + Predict)
 
 Jalankan dari root project (`Tubes1`) supaya import `src.ffnn.*` bisa langsung dipakai.
 
@@ -58,7 +137,7 @@ print("train loss terakhir:", history.train_loss[-1])
 print("pred shape:", y_pred.shape)
 ```
 
-## 3) Save / Load Model
+### 3) Save / Load Model
 
 ```python
 from src.ffnn.model import FeedForwardNeuralNetwork
@@ -72,7 +151,8 @@ pred2 = loaded.predict(x_test)
 print(np.allclose(pred1, pred2))
 ```
 
-## 4) Plot Distribusi dan GIF
+
+### 4) Plot Distribusi dan GIF
 
 ```python
 # Plot statis
@@ -94,9 +174,22 @@ model.fit(
 )
 ```
 
-## 5) Menjalankan Test
+### 5) Menjalankan Test
 
 ```bash
-cd /home/fariz/TUGAS_ITB/ML/Tubes1
 pytest -q
 ```
+
+---
+
+## Pembagian Tugas <a name="task-division"></a>
+
+| NIM | Pembagian Tugas |
+|:-----|:------:|
+| 13523069    |       |
+| 13523085    |       |
+| 13523090    |       |
+
+
+---
+<div align="right">(<a href="#table-of-contents">back to top</a>)</div>  
