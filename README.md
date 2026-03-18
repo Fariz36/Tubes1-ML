@@ -186,9 +186,9 @@ pytest -q
 
 | NIM | Pembagian Tugas |
 |:-----|:------:|
-| 13523069    |       |
-| 13523085    |       |
-| 13523090    |       |
+| 13523069    |Berkontribusi pada pembuatan FFNN, laporan, dan notebook       |
+| 13523085    |Berkontribusi pada pembuatan FFNN, laporan, dan notebook       |
+| 13523090    |Berkontribusi pada pembuatan FFNN, laporan, dan notebook       |
 
 
 ---
